@@ -2294,11 +2294,18 @@ export const FechamentoTab: React.FC<FechamentoTabProps> = ({
     if (selectedNumbers.includes(n)) {
       setSelectedNumbers(selectedNumbers.filter((num) => num !== n));
     } else {
-      if (selectedNumbers.length < targetCount) {
+      const effectiveCap =
+        selectedMotor === 'fixas_reduzida' ? Math.max(targetCount, 21) : targetCount;
+      if (selectedNumbers.length < effectiveCap) {
         setSelectedNumbers([...selectedNumbers, n].sort((a, b) => a - b));
       } else {
-        // Replace last or alert
-        const next = [...selectedNumbers.slice(1), n].sort((a, b) => a - b);
+        // Evita remover uma dezena fixa ao substituir a seleção excedente
+        const removableIdx = selectedNumbers.findIndex((num) => !fixedNumbers.includes(num));
+        const idxToDrop = removableIdx >= 0 ? removableIdx : 0;
+        const next = [
+          ...selectedNumbers.filter((_, idx) => idx !== idxToDrop),
+          n,
+        ].sort((a, b) => a - b);
         setSelectedNumbers(next);
       }
     }

@@ -75,6 +75,12 @@ export const VolanteSelector: React.FC<VolanteSelectorProps> = ({
   const shouldReduceMotion = useReducedMotion();
 
   useEffect(() => {
+    if (isFixasReduzidaMode) {
+      if (clickMode === 'exclude' || clickMode === 'exclude_4') {
+        setClickMode('fix');
+      }
+      return;
+    }
     if (activeMode === 'erre_4_21') {
       setClickMode('exclude_4');
     } else if (activeMode === 'pivo_9_dezenas') {
@@ -83,7 +89,7 @@ export const VolanteSelector: React.FC<VolanteSelectorProps> = ({
     } else if (clickMode === 'exclude_4') {
       setClickMode('select');
     }
-  }, [activeMode]);
+  }, [activeMode, isFixasReduzidaMode]);
 
   const recommended18 = React.useMemo(() => {
     const pool = buildOptimal18Pool(latestDraw, statsList, cyclePendingNumbers);
