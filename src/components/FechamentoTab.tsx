@@ -55,7 +55,6 @@ import { SeletorPresetsEstatisticos, StatisticalPresetOption } from './SeletorPr
 import { PRESETS_LOTOFACIL } from '../services/presetsFiltros';
 import { HistoricoFechamentosRecentes } from './HistoricoFechamentosRecentes';
 import { ExpectedHitsFooterMiniPanel } from './ExpectedHitsFooterMiniPanel';
-import { ExpectedHitsFooterMiniPanel } from './ExpectedHitsFooterMiniPanel';
 import { gerarRelatorioAuditoriaPDF } from '../services/relatorioAuditoriaPdf';
 import { BolaoOficialCaixaCalculator } from './BolaoOficialCaixaCalculator';
 import { FiltroTendencia3Concursos } from './FiltroTendencia3Concursos';
@@ -3629,13 +3628,8 @@ export const FechamentoTab: React.FC<FechamentoTabProps> = ({
 
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 relative z-10">
           <div>
-            <div className="flex items-center gap-2 mb-2.5 flex-wrap">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>Garantia Matemática Comprovada</span>
-              </div>
-
-              {autoSaveHistory.length > 0 && (
+            {autoSaveHistory.length > 0 && (
+              <div className="flex items-center gap-2 mb-2.5 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setIsAutoSaveModalOpen(true)}
@@ -3645,22 +3639,8 @@ export const FechamentoTab: React.FC<FechamentoTabProps> = ({
                   <History className="w-3.5 h-3.5" />
                   <span>Histórico Auto-Save ({autoSaveHistory.length}/10)</span>
                 </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setIsErrorLogsModalOpen(true)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-bold transition cursor-pointer shadow-sm whitespace-nowrap shrink-0 ${
-                  errorLogsCount > 0
-                    ? 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-400/50 text-rose-300'
-                    : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
-                }`}
-                title="Dossiê de Erros, Telemetria e Diagnóstico Assíncrono do Motor de Fechamento"
-              >
-                <Bug className="w-3.5 h-3.5" />
-                <span>Diagnóstico {errorLogsCount > 0 ? `(${errorLogsCount})` : ''}</span>
-              </button>
-            </div>
+              </div>
+            )}
             <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
               Estúdio de Fechamentos para 14 Pontos
             </h2>
@@ -3692,21 +3672,6 @@ export const FechamentoTab: React.FC<FechamentoTabProps> = ({
           </div>
         </div>
       </div>
-
-      {/* ===================================================================== */}
-      {/* BATCH PROCESSOR: COMPARADOR SIMULTÂNEO SET COVER (17 · 18 · 19 DEZ.)  */}
-      {/* ===================================================================== */}
-      <BatchMatrixProcessor
-        latestDraw={latestDraw}
-        selectedNumbers={selectedNumbers}
-        fixedNumbers={fixedNumbers}
-        excludedNumbers={excludedNumbers}
-        effectiveFilters={effectiveFilters}
-        dynamicStats={dynamicStats}
-        cyclePendingNumbers={cyclePendingNumbers}
-        aiScores={aiPrediction?.scores}
-        onApplyVariation={handleApplyBatchVariation}
-      />
 
       {/* ===================================================================== */}
       {/* PASSO 1: SELECIONE A ESTRATÉGIA DE FECHAMENTO & MATRIZES ECONÔMICAS   */}
@@ -7376,19 +7341,6 @@ export const FechamentoTab: React.FC<FechamentoTabProps> = ({
         />
       </div>
 
-      {/* Mini Painel Estatístico no Rodapé: Distribuição Esperada de Acertos (11, 12 e 13 pts) com Recharts */}
-      <div className="pt-2">
-        <ExpectedHitsFooterMiniPanel
-          filters={effectiveFilters}
-          studioFiltersEnabled={studioFiltersEnabled}
-          studioFilterMode={studioFilterMode}
-          poolSize={selectedNumbers.length >= 15 ? selectedNumbers.length : targetCount}
-          fixedCount={fixedNumbers.length}
-          excludedCount={excludedNumbers.length}
-          ticketCount={generatedTickets.length > 0 ? generatedTickets.length : preset.jogosMaximos}
-        />
-      </div>
-
       {/* Histórico dos Últimos 5 Fechamentos Gerados (Filtros + Performance Estimada) */}
       <div className="pt-2">
         <HistoricoFechamentosRecentes
@@ -7405,6 +7357,23 @@ export const FechamentoTab: React.FC<FechamentoTabProps> = ({
             setDocumentMessage('✓ Filtros do fechamento histórico aplicados ao motor atual.');
             setTimeout(() => setDocumentMessage(null), 4000);
           }}
+        />
+      </div>
+
+      {/* ===================================================================== */}
+      {/* BATCH PROCESSOR: COMPARADOR SIMULTÂNEO SET COVER (17 · 18 · 19 DEZ.)  */}
+      {/* ===================================================================== */}
+      <div className="pt-2">
+        <BatchMatrixProcessor
+          latestDraw={latestDraw}
+          selectedNumbers={selectedNumbers}
+          fixedNumbers={fixedNumbers}
+          excludedNumbers={excludedNumbers}
+          effectiveFilters={effectiveFilters}
+          dynamicStats={dynamicStats}
+          cyclePendingNumbers={cyclePendingNumbers}
+          aiScores={aiPrediction?.scores}
+          onApplyVariation={handleApplyBatchVariation}
         />
       </div>
 

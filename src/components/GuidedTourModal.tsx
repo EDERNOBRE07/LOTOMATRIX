@@ -13,7 +13,11 @@ import {
   CheckCircle2,
   Lightbulb,
   Target,
+  ShieldCheck,
+  Bug,
 } from 'lucide-react';
+import { getFechamentoErrorLogs } from '../services/fechamentoErrorLogger';
+import { FechamentoErrorLogsModal } from './FechamentoErrorLogsModal';
 
 interface GuidedTourModalProps {
   isOpen: boolean;
@@ -85,8 +89,8 @@ const TOUR_STEPS: TourStep[] = [
         detail: 'Fixar de 2 a 3 dezenas muito fortes reduz drasticamente o número de jogos e o investimento, sem engessar o fechamento.',
       },
       {
-        label: 'Acompanhe a Garantia Efetiva (LJCR)',
-        detail: 'O indicador mostra em tempo real quanto da garantia original foi mantida e quanta economia os filtros geraram.',
+        label: 'Garantia Matemática Comprovada & Diagnóstico',
+        detail: 'Cada matriz é auditada em Covering Design (LJCR) e conta com o painel de Diagnóstico do Motor para telemetria e logs assíncronos.',
       },
     ],
     goldenTip:
@@ -239,17 +243,20 @@ export const GuidedTourModal: React.FC<GuidedTourModalProps> = ({
   onNavigateTab,
 }) => {
   const [currentStep, setCurrentStep] = useState<number>(0);
+  const [isDiagnosticoModalOpen, setIsDiagnosticoModalOpen] = useState<boolean>(false);
+  const [errorLogsCount, setErrorLogsCount] = useState<number>(0);
 
-  // Reinicia sempre na etapa 1 ao reabrir o tutorial
+  // Reinicia sempre na etapa 1 ao reabrir o tutorial e atualiza contagem do Diagnóstico
   useEffect(() => {
     if (isOpen) {
       setCurrentStep(0);
+      setErrorLogsCount(getFechamentoErrorLogs().length);
     }
   }, [isOpen]);
 
   // Navegação por teclado (ESC para pular/fechar, setas esquerda/direita)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isDiagnosticoModalOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         handleSkip();
@@ -262,7 +269,7 @@ export const GuidedTourModal: React.FC<GuidedTourModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, currentStep]);
+  }, [isOpen, currentStep, isDiagnosticoModalOpen]);
 
   if (!isOpen) return null;
 
@@ -383,6 +390,30 @@ export const GuidedTourModal: React.FC<GuidedTourModalProps> = ({
             </div>
           </div>
 
+          {/* Garantia Matemática Comprovada & Diagnóstico (movidos do cabeçalho do Fechamento para o Tour Inicial) */}
+          {(step.id === 'boas-vindas' || step.id === 'central-fechamento') && (
+            <div className="flex items-center justify-between gap-2 flex-wrap bg-slate-950/80 border border-emerald-500/25 rounded-xl px-3.5 py-2.5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <span>Garantia Matemática Comprovada</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsDiagnosticoModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-bold transition cursor-pointer shadow-sm whitespace-nowrap shrink-0 ${
+                  errorLogsCount > 0
+                    ? 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-400/50 text-rose-300'
+                    : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
+                }`}
+                title="Dossiê de Erros, Telemetria e Diagnóstico Assíncrono do Motor de Fechamento"
+              >
+                <Bug className="w-3.5 h-3.5" />
+                <span>Diagnóstico {errorLogsCount > 0 ? `(${errorLogsCount})` : ''}</span>
+              </button>
+            </div>
+          )}
+
           {/* Para que serve */}
           <div className="space-y-1.5">
             <h3 className="text-xs font-semibold text-amber-400">Para que serve</h3>
@@ -481,6 +512,15 @@ export const GuidedTourModal: React.FC<GuidedTourModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Modal de Diagnóstico Assíncrono acessível diretamente pelo Tour Inicial */}
+      <FechamentoErrorLogsModal
+        isOpen={isDiagnosticoModalOpen}
+        onClose={() => {
+          setIsDiagnosticoModalOpen(false);
+          setErrorLogsCount(getFechamentoErrorLogs().length);
+        }}
+      />
     </div>
   );
 };
