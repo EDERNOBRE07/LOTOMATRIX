@@ -55,6 +55,7 @@ import { SeletorPresetsEstatisticos, StatisticalPresetOption } from './SeletorPr
 import { PRESETS_LOTOFACIL } from '../services/presetsFiltros';
 import { HistoricoFechamentosRecentes } from './HistoricoFechamentosRecentes';
 import { ExpectedHitsFooterMiniPanel } from './ExpectedHitsFooterMiniPanel';
+import { ExpectedHitsFooterMiniPanel } from './ExpectedHitsFooterMiniPanel';
 import { gerarRelatorioAuditoriaPDF } from '../services/relatorioAuditoriaPdf';
 import { BolaoOficialCaixaCalculator } from './BolaoOficialCaixaCalculator';
 import { FiltroTendencia3Concursos } from './FiltroTendencia3Concursos';
@@ -7361,6 +7362,19 @@ export const FechamentoTab: React.FC<FechamentoTabProps> = ({
         </div>
         </>
       )}
+
+      {/* Mini Painel Estatístico no Rodapé: Distribuição Esperada de Acertos (11, 12 e 13 pts) com Recharts */}
+      <div className="pt-2">
+        <ExpectedHitsFooterMiniPanel
+          filters={effectiveFilters}
+          studioFiltersEnabled={studioFiltersEnabled}
+          studioFilterMode={studioFilterMode}
+          poolSize={selectedNumbers.length >= 15 ? selectedNumbers.length : targetCount}
+          fixedCount={fixedNumbers.length}
+          excludedCount={excludedNumbers.length}
+          ticketCount={generatedTickets.length > 0 ? generatedTickets.length : preset.jogosMaximos}
+        />
+      </div>
 
       {/* Mini Painel Estatístico no Rodapé: Distribuição Esperada de Acertos (11, 12 e 13 pts) com Recharts */}
       <div className="pt-2">
