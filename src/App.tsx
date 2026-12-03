@@ -1628,6 +1628,7 @@ export default function App() {
           {activeTab === 'configuracoes' && (
             <SettingsTab
               latestDraw={latestDraw}
+              drawsHistory={historicoConcursos}
               savedTickets={savedTickets}
               onRestoreTickets={(t) => setSavedTickets(normalizeGameTickets(t, latestDraw.dezenas))}
               filters={activeFilterConfig}

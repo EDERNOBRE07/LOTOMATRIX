@@ -22,7 +22,9 @@ import {
   AlertTriangle,
   FileText,
   ChevronRight,
+  ShieldCheck,
 } from 'lucide-react';
+import { WalkForwardBacktestPanel } from './WalkForwardBacktestPanel';
 import {
   ResponsiveContainer,
   BarChart,
@@ -39,6 +41,7 @@ import {
 
 interface BacktestingHistoricoModuleProps {
   latestDraw?: LotofacilDraw;
+  drawsHistory?: LotofacilDraw[];
   savedTickets?: GameTicket[];
   onApplyNumbers?: (numbers: number[]) => void;
 }
@@ -140,9 +143,11 @@ export interface BacktestContestResult {
 
 export const BacktestingHistoricoModule: React.FC<BacktestingHistoricoModuleProps> = ({
   latestDraw = CONCURSO_ATUAL,
+  drawsHistory = RECENT_DRAWS,
   savedTickets = [],
   onApplyNumbers,
 }) => {
+  const [activeBacktestTab, setActiveBacktestTab] = useState<'retroativo' | 'walk_forward'>('retroativo');
   const [selectedFechamentoMode, setSelectedFechamentoMode] = useState<
     'saved_tickets' | 'canonical_24' | 'canonical_10' | 'canonical_4' | 'custom_paste'
   >(savedTickets.length > 0 ? 'saved_tickets' : 'canonical_24');
@@ -380,36 +385,82 @@ export const BacktestingHistoricoModule: React.FC<BacktestingHistoricoModuleProp
         </div>
 
         {/* Action Controls */}
-        <div className="flex items-center gap-2 flex-wrap self-start lg:self-auto">
-          <button
-            type="button"
-            onClick={handleCopyReport}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition cursor-pointer"
-          >
-            {copiedReport ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-emerald-400 font-bold">Copiado!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5 text-slate-400" />
-                <span>Copiar Resumo</span>
-              </>
-            )}
-          </button>
+        {activeBacktestTab === 'retroativo' && (
+          <div className="flex items-center gap-2 flex-wrap self-start lg:self-auto">
+            <button
+              type="button"
+              onClick={handleCopyReport}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition cursor-pointer"
+            >
+              {copiedReport ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-400 font-bold">Copiado!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Copiar Resumo</span>
+                </>
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={handleExportReport}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-bold transition cursor-pointer shadow-sm shadow-amber-500/10"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Baixar Relatório (TXT)</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handleExportReport}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-bold transition cursor-pointer shadow-sm shadow-amber-500/10"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Baixar Relatório (TXT)</span>
+            </button>
+          </div>
+        )}
       </div>
 
+      {/* Navegação de Abas do Backtesting: Retroativo vs Validação Real Walk-Forward */}
+      <div
+        role="tablist"
+        aria-label="Modo de backtesting"
+        className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-950/90 border border-slate-800"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeBacktestTab === 'retroativo'}
+          onClick={() => setActiveBacktestTab('retroativo')}
+          className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+            activeBacktestTab === 'retroativo'
+              ? 'bg-slate-800 text-white border border-slate-700 shadow-sm'
+              : 'text-slate-400 hover:text-white hover:bg-slate-900/70 border border-transparent'
+          }`}
+        >
+          <History className="w-4 h-4 text-slate-300" />
+          <span>Auditoria Retroativa (Matriz Fixa • 100 Conc.)</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeBacktestTab === 'walk_forward'}
+          onClick={() => setActiveBacktestTab('walk_forward')}
+          className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+            activeBacktestTab === 'walk_forward'
+              ? 'bg-gradient-to-r from-amber-500/25 via-yellow-500/15 to-emerald-500/20 text-amber-200 border border-amber-400/60 shadow-md shadow-amber-500/10'
+              : 'text-amber-300/80 hover:text-amber-200 hover:bg-amber-500/10 border border-transparent'
+          }`}
+        >
+          <ShieldCheck className="w-4 h-4 text-amber-400" />
+          <span>Validação Real (Walk-Forward 100 Concursos)</span>
+          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 uppercase">
+            Zero Overfitting
+          </span>
+        </button>
+      </div>
+
+      {activeBacktestTab === 'walk_forward' ? (
+        <WalkForwardBacktestPanel latestDraw={latestDraw} drawsHistory={drawsHistory} />
+      ) : (
+        <>
       {/* Seletor de Fechamento para Backtest */}
       <div className="bg-slate-950/80 p-4 rounded-xl border border-slate-800 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -912,6 +963,8 @@ export const BacktestingHistoricoModule: React.FC<BacktestingHistoricoModuleProp
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

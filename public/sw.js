@@ -1,4 +1,7 @@
-const CACHE_NAME = 'lotosniper-cache-v3';
+const STATIC_CACHE_NAME = 'lotosniper-cache-v4';
+const LOTOFACIL_DATA_CACHE_NAME = 'lotosniper-lotofacil-data-v1';
+const ACTIVE_CACHES = [STATIC_CACHE_NAME, LOTOFACIL_DATA_CACHE_NAME];
+
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -10,10 +13,119 @@ const PRECACHE_URLS = [
   '/manifest.json'
 ];
 
+// Identifica endpoints de dados oficiais e histórico da Lotofácil elegíveis para Stale-While-Revalidate
+function isLotofacilDataRequest(url) {
+  const pathname = url.pathname.toLowerCase();
+  const hostname = url.hostname.toLowerCase();
+
+  // Rotas de leitura da API local do servidor LotoSniper
+  if (
+    pathname === '/api/lotofacil/latest' ||
+    pathname === '/api/lotofacil/status' ||
+    pathname.startsWith('/api/lotofacil/concurso/') ||
+    pathname.startsWith('/api/lotofacil/historico')
+  ) {
+    return true;
+  }
+
+  // APIs públicas/oficiais de resultados da Lotofácil
+  if (
+    hostname.includes('servicebus2.caixa.gov.br') &&
+    pathname.includes('/lotofacil')
+  ) {
+    return true;
+  }
+
+  if (
+    (hostname.includes('api.guidi.dev.br') ||
+      hostname.includes('loteriascaixa-api.herokuapp.com')) &&
+    pathname.includes('/lotofacil')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+// Normaliza a chave de cache removendo parâmetros voláteis de cache-busting (?t=, ?_=, ?ts=)
+// para garantir acerto instantâneo no Stale-While-Revalidate
+function buildNormalizedCacheRequest(request) {
+  const normalizedUrl = new URL(request.url);
+  normalizedUrl.searchParams.delete('t');
+  normalizedUrl.searchParams.delete('ts');
+  normalizedUrl.searchParams.delete('_');
+  normalizedUrl.searchParams.delete('nocache');
+  return new Request(normalizedUrl.toString(), { method: 'GET' });
+}
+
+// Notifica janelas abertas quando dados da Lotofácil são revalidados em segundo plano
+async function notifyClientsOfFreshLotofacilData(urlString) {
+  try {
+    const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of clientList) {
+      client.postMessage({
+        type: 'LOTOFACIL_DATA_REVALIDATED',
+        url: urlString,
+        timestamp: Date.now(),
+      });
+    }
+  } catch {
+    // Silencia falhas transitórias de postMessage
+  }
+}
+
+// Estratégia Stale-While-Revalidate dedicada aos dados da Lotofácil:
+// 1. Responde instantaneamente com o cache local (se existir)
+// 2. Revalida em segundo plano na rede, atualiza o cache e notifica a UI
+// 3. Caso não haja cache prévio, aguarda a rede e armazena para as próximas cargas
+function handleLotofacilStaleWhileRevalidate(event) {
+  const request = event.request;
+  const cacheKey = buildNormalizedCacheRequest(request);
+
+  event.respondWith(
+    caches.open(LOTOFACIL_DATA_CACHE_NAME).then(async (cache) => {
+      const cachedResponse = await cache.match(cacheKey);
+
+      const networkRevalidation = fetch(request)
+        .then(async (networkResponse) => {
+          if (networkResponse && networkResponse.ok) {
+            const responseClone = networkResponse.clone();
+            await cache.put(cacheKey, responseClone);
+            if (cachedResponse) {
+              notifyClientsOfFreshLotofacilData(cacheKey.url);
+            }
+          }
+          return networkResponse;
+        })
+        .catch(() => {
+          if (cachedResponse) return cachedResponse;
+          return new Response(
+            JSON.stringify({
+              offline: true,
+              error: 'Sem conexão e sem cache prévio para esta consulta da Lotofácil.',
+            }),
+            {
+              status: 503,
+              headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            }
+          );
+        });
+
+      if (cachedResponse) {
+        // Garante que o Service Worker conclua a atualização em segundo plano
+        event.waitUntil(networkRevalidation);
+        return cachedResponse;
+      }
+
+      return networkRevalidation;
+    })
+  );
+}
+
 // Install: Cache App Shell
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
+    caches.open(STATIC_CACHE_NAME).then((cache) => {
       return cache.addAll(PRECACHE_URLS).catch((err) => {
         console.warn('Falha parcial no precache de ativos estáticos:', err);
       });
@@ -27,7 +139,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME) {
+          if (!ACTIVE_CACHES.includes(cacheName)) {
             return caches.delete(cacheName);
           }
         })
@@ -36,15 +148,23 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch: Stale-While-Revalidate for static assets, Network-First for navigation, never cache Vite dev modules
+// Fetch: Stale-While-Revalidate para dados da Lotofácil e ativos estáticos; Network-First para navegação
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
-  // Skip non-GET requests, browser extensions, API calls, Vite dev modules, and agent discovery endpoints
+  if (request.method !== 'GET' || !url.protocol.startsWith('http')) {
+    return;
+  }
+
+  // 1. Dados da Lotofácil (API local /api/lotofacil/* e APIs da Caixa): Stale-While-Revalidate dedicado
+  if (isLotofacilDataRequest(url)) {
+    handleLotofacilStaleWhileRevalidate(event);
+    return;
+  }
+
+  // 2. Ignora demais chamadas de API mutáveis/dinâmicas, módulos Vite dev e descoberta de agentes
   if (
-    request.method !== 'GET' ||
-    !url.protocol.startsWith('http') ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/@') ||
@@ -59,14 +179,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML Navigation: Network first with Cache fallback for 100% offline support
+  // 3. Navegação HTML: Network-First com fallback offline no App Shell
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
           if (response && response.status === 200) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            caches.open(STATIC_CACHE_NAME).then((cache) => cache.put(request, copy));
           }
           return response;
         })
@@ -81,22 +201,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Google Fonts, Static Scripts, Styles, and Images: Stale-While-Revalidate
+  // 4. Google Fonts, Scripts, Estilos e Imagens: Stale-While-Revalidate
   event.respondWith(
-    caches.match(request).then((cachedResponse) => {
+    caches.open(STATIC_CACHE_NAME).then(async (cache) => {
+      const cachedResponse = await cache.match(request);
       const fetchPromise = fetch(request)
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
-            const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseToCache);
-            });
+            cache.put(request, networkResponse.clone());
           }
           return networkResponse;
         })
         .catch(() => cachedResponse);
 
-      return cachedResponse || fetchPromise;
+      if (cachedResponse) {
+        event.waitUntil(fetchPromise);
+        return cachedResponse;
+      }
+
+      return fetchPromise;
     })
   );
 });
@@ -106,6 +229,12 @@ self.addEventListener('message', (event) => {
   if (!event.data) return;
 
   const { type, title, options, draw, totalHits, winningCount } = event.data;
+
+  // Permite invalidação manual do cache de dados da Lotofácil quando o usuário força sincronização
+  if (type === 'INVALIDATE_LOTOFACIL_DATA_CACHE') {
+    event.waitUntil(caches.delete(LOTOFACIL_DATA_CACHE_NAME));
+    return;
+  }
 
   // Rich Audit Notification for Saved Games
   if (

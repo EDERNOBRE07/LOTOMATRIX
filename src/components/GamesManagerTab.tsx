@@ -3,6 +3,7 @@ import { GameTicket, LotofacilDraw, FechamentoExportMeta } from '../types/lotofa
 import { CONCURSO_ATUAL, RECENT_DRAWS, CRUZ_DEZENAS } from '../data/lotofacilData';
 import { countMatches, DEFAULT_FILTERS, normalizeGameTickets } from '../services/combinatorics';
 import { generateFechamentoTxtContent } from '../services/txtExportFormatter';
+import { useDebouncedSearch } from '../hooks/useDebouncedSearch';
 import { ModuloConferenciaJogos } from './ModuloConferenciaJogos';
 import { RealTimeFilterSimulation } from './RealTimeFilterSimulation';
 import { ExportCSVModal, CSVExportGame } from './ExportCSVModal';
@@ -838,7 +839,12 @@ export const GamesManagerTab: React.FC<GamesManagerTabProps> = ({
   });
 
   const [activeTagFilter, setActiveTagFilter] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const {
+    query: searchQuery,
+    debouncedQuery: debouncedSearchQuery,
+    setQuery: setSearchQuery,
+    clearSearch: clearSearchQuery,
+  } = useDebouncedSearch<string>('', 300);
   const [newTagInput, setNewTagInput] = useState<{ [ticketId: string]: string }>({});
 
   // Menu de Filtros Dinâmicos (Dezenas específicas, Primos fora da curva, Soma fora do comum)
@@ -972,9 +978,9 @@ export const GamesManagerTab: React.FC<GamesManagerTabProps> = ({
         return false;
       }
 
-      // 2. Filtro de busca (por número de dezenas ou label)
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
+      // 2. Filtro de busca (por número de dezenas ou label, com debounce de 300ms)
+      if (debouncedSearchQuery.trim()) {
+        const q = debouncedSearchQuery.trim().toLowerCase();
         const hasTag = tags.some((tg) => tg.toLowerCase().includes(q));
         const hasNumber = t.dezenas.some((n) => n.toString() === q || n.toString().padStart(2, '0') === q);
         const hasLabel = `jogo ${t.index}`.includes(q);
@@ -1042,7 +1048,7 @@ export const GamesManagerTab: React.FC<GamesManagerTabProps> = ({
     tickets,
     ticketTags,
     activeTagFilter,
-    searchQuery,
+    debouncedSearchQuery,
     selectedFilterDezenas,
     dezenaMatchMode,
     primosFilter,
@@ -2245,7 +2251,7 @@ export const GamesManagerTab: React.FC<GamesManagerTabProps> = ({
                 />
                 {searchQuery && (
                   <button
-                    onClick={() => setSearchQuery('')}
+                    onClick={clearSearchQuery}
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
                   >
                     <X className="w-3 h-3" />

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { GameTicket, FilterCriteria, LotofacilDraw } from '../types/lotofacil';
-import { CONCURSO_ATUAL } from '../data/lotofacilData';
+import { CONCURSO_ATUAL, RECENT_DRAWS } from '../data/lotofacilData';
 import { DEFAULT_FILTERS } from '../services/combinatorics';
 import { formatBackupJsonFilename, resolveConcursoAlvo } from '../services/savedFechamentosStorage';
 import {
@@ -69,6 +69,7 @@ export type BackupDestination = 'local' | 'gdrive';
 
 interface SettingsTabProps {
   latestDraw?: LotofacilDraw;
+  drawsHistory?: LotofacilDraw[];
   savedTickets: GameTicket[];
   onRestoreTickets: (tickets: GameTicket[]) => void;
   filters?: FilterCriteria;
@@ -83,6 +84,7 @@ interface SettingsTabProps {
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   latestDraw = CONCURSO_ATUAL,
+  drawsHistory = RECENT_DRAWS,
   savedTickets,
   onRestoreTickets,
   filters = DEFAULT_FILTERS,
@@ -1536,6 +1538,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       {activeSubTab === 'backtesting' && (
         <BacktestingHistoricoModule
           latestDraw={latestDraw}
+          drawsHistory={drawsHistory}
           savedTickets={savedTickets}
         />
       )}
