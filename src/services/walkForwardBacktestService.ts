@@ -42,10 +42,15 @@ export interface ConfigWalkForward {
 }
 
 export interface ResultadoConcursoWalkForward {
-  concurso: number;
-  dezenasSorteadas: number[];
-  poolGerado: number[];
-  acertosNoPool: number;
+  passo: number;                 // Passo sequencial (1..N) da validação Walk-Forward
+  concurso: number;              // Concurso alvo Out-of-Sample (#N)
+  inSampleInicio: number;        // Primeiro concurso usado no treino In-Sample
+  inSampleFim: number;           // Último concurso usado no treino In-Sample (N-1)
+  inSampleTamanho: number;       // Quantidade de concursos no conjunto de treino In-Sample
+  dezenasSorteadas: number[];    // Resultado oficial Out-of-Sample revelado após a predição
+  poolGerado: number[];          // Pool previsto usando estritamente dados In-Sample
+  acertosNoPool: number;         // Quantas das 15 dezenas sorteadas estavam no pool previsto
+  precisaoPoolPercent: number;   // (acertosNoPool / 15) * 100
   totalBilhetes: number;
   melhorAcertoBilhete: number;
   contagemAcertos: { p11: number; p12: number; p13: number; p14: number; p15: number };
@@ -53,21 +58,31 @@ export interface ResultadoConcursoWalkForward {
   retornoTotal: number;
   saldo: number;
   saldoAcumulado: number;
-  premiado: boolean; // >= 11 pontos em pelo menos 1 bilhete
-  lucrou: boolean;   // retornoTotal >= custoTotal
+  picoSaldoAcumulado: number;
+  drawdownAtual: number;         // saldoAcumulado - picoSaldoAcumulado (sempre <= 0)
+  premiado: boolean;             // >= 11 pontos em pelo menos 1 bilhete
+  lucrou: boolean;               // retornoTotal >= custoTotal
 }
 
 export interface RelatorioWalkForward {
   totalConcursosAvaliados: number;
-  // As 3 métricas principais
+  // As métricas principais de performance
   taxaPremiacaoPercent: number;       // % dos concursos com pelo menos 11 pontos
   taxaLucroConcursosPercent: number;  // % dos concursos em que o prêmio cobriu o custo
+  winRatePercent: number;             // Win Rate financeiro (% de concursos lucrativos, saldo >= 0)
+  profitFactor: number;               // Lucro Bruto / Perda Bruta (Infinity se perda bruta == 0 e lucro > 0)
+  grossProfit: number;                // Soma dos saldos positivos
+  grossLoss: number;                  // Soma absoluta dos saldos negativos
+  maxDrawdown: number;                // Maior queda pico-a-vale do saldo acumulado (R$, magnitude positiva)
+  maxDrawdownPercent: number;         // Max Drawdown em relação ao capital total investido (%)
   assertividadeMediaPool: number;     // Média de acertos dentro do pool (17 a 20 dezenas)
   // Métricas complementares de auditoria
   roiFinanceiroTotalPercent: number;
   custoAcumulado: number;
   retornoAcumulado: number;
   saldoFinal: number;
+  concursosPremiados: number;
+  concursosLucrativos: number;
   percentualPool13Mais: number;
   percentualPool14Mais: number;
   percentualPool15: number;
@@ -264,6 +279,10 @@ export async function executarBacktestWalkForwardAsync(
   let custoAcumulado = 0;
   let retornoAcumulado = 0;
   let saldoAcumulado = 0;
+  let grossProfit = 0;
+  let grossLoss = 0;
+  let picoSaldoAcumulado = 0;
+  let maxDrawdown = 0;
 
   for (let i = indiceInicio; i < ordenadoCrescente.length; i++) {
     if (signal?.aborted) {
@@ -273,8 +292,12 @@ export async function executarBacktestWalkForwardAsync(
     const passoAtual = i - indiceInicio + 1;
     const concursoAlvo = ordenadoCrescente[i];
 
-    // --- BARREIRA WALK-FORWARD: APENAS DADOS ATÉ N - 1 ---
+    // --- BARREIRA WALK-FORWARD: APENAS DADOS IN-SAMPLE ATÉ N - 1 ---
     const passadoCrescente = ordenadoCrescente.slice(0, i);
+    const inSampleInicio = passadoCrescente[0].concurso;
+    const inSampleFim = passadoCrescente[passadoCrescente.length - 1].concurso;
+    const inSampleTamanho = passadoCrescente.length;
+
     const passadoRecentePrimeiro = [...passadoCrescente].reverse();
     const ultimoConcursoPassado = passadoRecentePrimeiro[0].dezenas;
 
@@ -304,10 +327,11 @@ export async function executarBacktestWalkForwardAsync(
       bilhetes = reb.bilhetesOtimizados.map((b) => b.dezenas);
     }
 
-    // --- REVELAÇÃO DO CONCURSO N (CONFERÊNCIA REAL) ---
+    // --- REVELAÇÃO DO CONCURSO N (CONFERÊNCIA OUT-OF-SAMPLE REAL) ---
     const maskResultadoN = dezenasParaBitmask(concursoAlvo.dezenas);
     const maskPool = dezenasParaBitmask(poolOtimizado);
     const acertosNoPool = contarBits(maskPool & maskResultadoN);
+    const precisaoPoolPercent = Number(((acertosNoPool / 15) * 100).toFixed(1));
 
     somaAcertosPool += acertosNoPool;
     if (acertosNoPool >= 13) pool13Mais++;
@@ -348,22 +372,43 @@ export async function executarBacktestWalkForwardAsync(
     if (premiado) concursosPremiados++;
     if (lucrou) concursosLucrativos++;
 
+    if (saldo > 0) {
+      grossProfit += saldo;
+    } else if (saldo < 0) {
+      grossLoss += Math.abs(saldo);
+    }
+
     custoAcumulado += custoTotal;
     retornoAcumulado += retornoTotal;
     saldoAcumulado += saldo;
 
+    if (saldoAcumulado > picoSaldoAcumulado) {
+      picoSaldoAcumulado = saldoAcumulado;
+    }
+    const drawdownAtual = Number((saldoAcumulado - picoSaldoAcumulado).toFixed(2));
+    if (Math.abs(drawdownAtual) > maxDrawdown) {
+      maxDrawdown = Math.abs(drawdownAtual);
+    }
+
     detalhes.push({
+      passo: passoAtual,
       concurso: concursoAlvo.concurso,
+      inSampleInicio,
+      inSampleFim,
+      inSampleTamanho,
       dezenasSorteadas: concursoAlvo.dezenas,
       poolGerado: poolOtimizado,
       acertosNoPool,
+      precisaoPoolPercent,
       totalBilhetes: bilhetes.length,
       melhorAcertoBilhete: melhorAcerto,
       contagemAcertos: contagem,
       custoTotal,
       retornoTotal,
       saldo,
-      saldoAcumulado,
+      saldoAcumulado: Number(saldoAcumulado.toFixed(2)),
+      picoSaldoAcumulado: Number(picoSaldoAcumulado.toFixed(2)),
+      drawdownAtual,
       premiado,
       lucrou,
     });
@@ -380,15 +425,36 @@ export async function executarBacktestWalkForwardAsync(
       ? Number((((retornoAcumulado - custoAcumulado) / custoAcumulado) * 100).toFixed(1))
       : 0;
 
+  const taxaPremiacaoPercent = Number(((concursosPremiados / totalTestes) * 100).toFixed(1));
+  const taxaLucroConcursosPercent = Number(((concursosLucrativos / totalTestes) * 100).toFixed(1));
+
+  const profitFactor =
+    grossLoss > 0
+      ? Number((grossProfit / grossLoss).toFixed(2))
+      : grossProfit > 0
+        ? Number.POSITIVE_INFINITY
+        : 0;
+
+  const maxDrawdownPercent =
+    custoAcumulado > 0 ? Number(((maxDrawdown / custoAcumulado) * 100).toFixed(1)) : 0;
+
   return {
     totalConcursosAvaliados: totalTestes,
-    taxaPremiacaoPercent: Number(((concursosPremiados / totalTestes) * 100).toFixed(1)),
-    taxaLucroConcursosPercent: Number(((concursosLucrativos / totalTestes) * 100).toFixed(1)),
+    taxaPremiacaoPercent,
+    taxaLucroConcursosPercent,
+    winRatePercent: taxaLucroConcursosPercent,
+    profitFactor,
+    grossProfit: Number(grossProfit.toFixed(2)),
+    grossLoss: Number(grossLoss.toFixed(2)),
+    maxDrawdown: Number(maxDrawdown.toFixed(2)),
+    maxDrawdownPercent,
     assertividadeMediaPool: Number((somaAcertosPool / totalTestes).toFixed(2)),
     roiFinanceiroTotalPercent,
     custoAcumulado: Number(custoAcumulado.toFixed(2)),
     retornoAcumulado: Number(retornoAcumulado.toFixed(2)),
     saldoFinal: Number(saldoAcumulado.toFixed(2)),
+    concursosPremiados,
+    concursosLucrativos,
     percentualPool13Mais: Number(((pool13Mais / totalTestes) * 100).toFixed(1)),
     percentualPool14Mais: Number(((pool14Mais / totalTestes) * 100).toFixed(1)),
     percentualPool15: Number(((pool15 / totalTestes) * 100).toFixed(1)),

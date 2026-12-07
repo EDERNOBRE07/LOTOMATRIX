@@ -33,10 +33,20 @@ import {
 } from '../services/walkForwardBacktestService';
 import type { ConcursoHistoricoSimples } from '../services/poolExclusionOptimizer';
 import { useDebouncedSearch } from '../hooks/useDebouncedSearch';
+import { BacktestValidationDashboard } from './BacktestValidationDashboard';
+
+export interface WalkForwardRunMeta {
+  tamanhoPool: 17 | 18 | 19 | 20;
+  maxBilhetes: number;
+}
 
 interface WalkForwardBacktestPanelProps {
   latestDraw?: LotofacilDraw;
   drawsHistory?: LotofacilDraw[];
+  externalReport?: RelatorioWalkForward | null;
+  onReportReady?: (relatorio: RelatorioWalkForward, meta: WalkForwardRunMeta) => void;
+  onSelectContest?: (concurso: number) => void;
+  hideInlineAuditTable?: boolean;
 }
 
 type PoolSizeOption = 17 | 18 | 19 | 20;
@@ -71,6 +81,10 @@ const formatBRL = (value: number, signed = false): string => {
 export const WalkForwardBacktestPanel: React.FC<WalkForwardBacktestPanelProps> = ({
   latestDraw = CONCURSO_ATUAL,
   drawsHistory = RECENT_DRAWS,
+  externalReport = null,
+  onReportReady,
+  onSelectContest,
+  hideInlineAuditTable = false,
 }) => {
   const [tamanhoPool, setTamanhoPool] = useState<PoolSizeOption>(18);
   const [maxBilhetes, setMaxBilhetes] = useState<number>(15);
@@ -84,7 +98,8 @@ export const WalkForwardBacktestPanel: React.FC<WalkForwardBacktestPanelProps> =
     percentual: 0,
   });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [relatorio, setRelatorio] = useState<RelatorioWalkForward | null>(null);
+  const [internalRelatorio, setInternalRelatorio] = useState<RelatorioWalkForward | null>(null);
+  const relatorio = internalRelatorio ?? externalReport;
 
   const [chartView, setChartView] = useState<ChartViewMode>('ambos');
   const [tableFilter, setTableFilter] = useState<TableStatusFilter>('todos');
@@ -150,7 +165,8 @@ export const WalkForwardBacktestPanel: React.FC<WalkForwardBacktestPanelProps> =
           setProgress({ atual, total, percentual });
         },
       });
-      setRelatorio(resultado);
+      setInternalRelatorio(resultado);
+      onReportReady?.(resultado, { tamanhoPool, maxBilhetes });
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setErrorMsg('Validação interrompida pelo usuário.');
@@ -465,7 +481,19 @@ export const WalkForwardBacktestPanel: React.FC<WalkForwardBacktestPanelProps> =
       {/* Resultados da Auditoria */}
       {relatorio !== null ? (
         <div className="space-y-6">
-          {/* 2. Painel de KPIs Principais (3 métricas centrais + resumo de faixas 11–15 pts) */}
+          {/* Painel Visual Quantitativo (Win Rate, Profit Factor, Max Drawdown + Recharts LineChart) */}
+          <BacktestValidationDashboard
+            relatorio={relatorio}
+            tamanhoPool={tamanhoPool}
+            maxBilhetes={maxBilhetes}
+            onSelectContest={(concurso) => {
+              setExpandedConcurso(concurso);
+              setIsTableExpanded(true);
+              onSelectContest?.(concurso);
+            }}
+          />
+
+          {/* 2. Painel de KPIs Complementares (Premiação, ROI e Cobertura do Pool) */}
           <section className="rounded-2xl border border-slate-800 bg-slate-950/90 overflow-hidden">
             <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-800">
               {/* KPI 1: Taxa de Premiação */}
@@ -785,7 +813,8 @@ export const WalkForwardBacktestPanel: React.FC<WalkForwardBacktestPanelProps> =
             </div>
           </section>
 
-          {/* 4. Tabela de Auditoria Concurso a Concurso */}
+          {/* 4. Tabela de Auditoria Concurso a Concurso (omitida quando renderizada externamente no Audit Log) */}
+          {!hideInlineAuditTable ? (
           <section className="rounded-2xl border border-slate-800 bg-slate-950/90 overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <button
@@ -861,8 +890,9 @@ export const WalkForwardBacktestPanel: React.FC<WalkForwardBacktestPanelProps> =
                 <table className="w-full text-xs text-left">
                   <thead className="sticky top-0 z-10 bg-slate-900 text-slate-400 font-semibold border-b border-slate-800">
                     <tr>
-                      <th className="py-2.5 px-4">Concurso</th>
-                      <th className="py-2.5 px-3 text-right">Acertos no Pool</th>
+                      <th className="py-2.5 px-4">Concurso (Out-of-Sample)</th>
+                      <th className="py-2.5 px-3">Treino (In-Sample)</th>
+                      <th className="py-2.5 px-3 text-right">Acurácia Pool</th>
                       <th className="py-2.5 px-3 text-right">Melhor Bilhete</th>
                       <th className="py-2.5 px-3 text-right">Custo</th>
                       <th className="py-2.5 px-3 text-right">Retorno</th>
@@ -873,7 +903,7 @@ export const WalkForwardBacktestPanel: React.FC<WalkForwardBacktestPanelProps> =
                   <tbody className="divide-y divide-slate-800/70 font-mono tabular-nums">
                     {detalhesFiltrados.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="py-8 text-center text-slate-500 font-sans">
+                        <td colSpan={8} className="py-8 text-center text-slate-500 font-sans">
                           Nenhum concurso corresponde aos filtros selecionados.
                         </td>
                       </tr>
@@ -916,6 +946,9 @@ export const WalkForwardBacktestPanel: React.FC<WalkForwardBacktestPanelProps> =
                                   #{row.concurso}
                                 </span>
                               </td>
+                              <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+                                #{row.inSampleInicio}–#{row.inSampleFim} ({row.inSampleTamanho})
+                              </td>
                               <td className="py-2.5 px-3 text-right font-bold">
                                 <span
                                   className={
@@ -926,7 +959,7 @@ export const WalkForwardBacktestPanel: React.FC<WalkForwardBacktestPanelProps> =
                                         : 'text-slate-300'
                                   }
                                 >
-                                  {row.acertosNoPool}/15
+                                  {row.acertosNoPool}/15 ({row.precisaoPoolPercent.toFixed(0)}%)
                                 </span>
                               </td>
                               <td className="py-2.5 px-3 text-right font-bold">
@@ -961,7 +994,7 @@ export const WalkForwardBacktestPanel: React.FC<WalkForwardBacktestPanelProps> =
                             </tr>
                             {isExpanded ? (
                               <tr className="bg-slate-900/80">
-                                <td colSpan={7} className="px-4 py-3.5 text-xs font-sans">
+                                <td colSpan={8} className="px-4 py-3.5 text-xs font-sans">
                                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                                     <div className="space-y-2">
                                       <div className="text-xs text-slate-300">
@@ -1033,6 +1066,7 @@ export const WalkForwardBacktestPanel: React.FC<WalkForwardBacktestPanelProps> =
               </div>
             ) : null}
           </section>
+          ) : null}
         </div>
       ) : null}
     </div>

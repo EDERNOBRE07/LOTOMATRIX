@@ -13,8 +13,22 @@ import {
   BarChart3,
   Filter,
   ShieldCheck,
+  ChevronDown,
+  ChevronUp,
+  Search,
+  Play,
+  Loader2,
+  ClipboardList,
+  X,
 } from 'lucide-react';
-import { WalkForwardBacktestPanel } from './WalkForwardBacktestPanel';
+import { WalkForwardBacktestPanel, type WalkForwardRunMeta } from './WalkForwardBacktestPanel';
+import { BacktestValidationDashboard } from './BacktestValidationDashboard';
+import {
+  executarBacktestWalkForwardAsync,
+  type RelatorioWalkForward,
+  type ResultadoConcursoWalkForward,
+} from '../services/walkForwardBacktestService';
+import type { ConcursoHistoricoSimples } from '../services/poolExclusionOptimizer';
 import {
   ResponsiveContainer,
   BarChart,
@@ -144,6 +158,113 @@ export const BacktestingHistoricoModule: React.FC<BacktestingHistoricoModuleProp
   const [customTextGames, setCustomTextGames] = useState<string>('');
   const [copiedReport, setCopiedReport] = useState<boolean>(false);
   const [filterTableHits, setFilterTableHits] = useState<'all' | '14_15' | '13_plus' | 'lucro'>('all');
+
+  // Estado compartilhado da validação Walk-Forward + seção expansível Audit Log
+  const [walkForwardReport, setWalkForwardReport] = useState<RelatorioWalkForward | null>(null);
+  const [walkForwardMeta, setWalkForwardMeta] = useState<WalkForwardRunMeta>({
+    tamanhoPool: 18,
+    maxBilhetes: 15,
+  });
+  const [isAuditLogOpen, setIsAuditLogOpen] = useState<boolean>(true);
+  const [auditLogFilter, setAuditLogFilter] = useState<
+    'todos' | 'lucro' | 'premiado' | 'pool_13_plus' | 'drawdown'
+  >('todos');
+  const [auditLogSearch, setAuditLogSearch] = useState<string>('');
+  const [expandedAuditConcurso, setExpandedAuditConcurso] = useState<number | null>(null);
+  const [isAuditQuickRunning, setIsAuditQuickRunning] = useState<boolean>(false);
+  const [auditQuickProgress, setAuditQuickProgress] = useState<number>(0);
+  const [auditQuickError, setAuditQuickError] = useState<string | null>(null);
+
+  const historicoRealWalkForward = useMemo<ConcursoHistoricoSimples[]>(() => {
+    const map = new Map<number, number[]>();
+    if (Array.isArray(latestDraw.dezenas) && latestDraw.dezenas.length === 15) {
+      map.set(latestDraw.concurso, [...latestDraw.dezenas].sort((a, b) => a - b));
+    }
+    const source = drawsHistory.length > 0 ? drawsHistory : RECENT_DRAWS;
+    for (const d of source) {
+      if (Number.isFinite(d.concurso) && Array.isArray(d.dezenas) && d.dezenas.length === 15) {
+        if (!map.has(d.concurso)) {
+          map.set(d.concurso, [...d.dezenas].sort((a, b) => a - b));
+        }
+      }
+    }
+    return Array.from(map.entries())
+      .map(([concurso, dezenas]) => ({ concurso, dezenas }))
+      .sort((a, b) => a.concurso - b.concurso);
+  }, [latestDraw, drawsHistory]);
+
+  const handleQuickRunWalkForwardFromAuditLog = async (): Promise<void> => {
+    setAuditQuickError(null);
+    setIsAuditQuickRunning(true);
+    setAuditQuickProgress(0);
+    try {
+      const resultado = await executarBacktestWalkForwardAsync({
+        historicoCompleto: historicoRealWalkForward,
+        quantidadeConcursos: 100,
+        tamanhoPool: walkForwardMeta.tamanhoPool,
+        maxBilhetesPorConcurso: walkForwardMeta.maxBilhetes,
+        aplicarRebalanceamento: false,
+        onProgress: (_atual, _total, percentual) => {
+          setAuditQuickProgress(percentual);
+        },
+      });
+      setWalkForwardReport(resultado);
+      setIsAuditLogOpen(true);
+    } catch (err: unknown) {
+      setAuditQuickError(
+        err instanceof Error ? err.message : 'Erro ao executar a validação Walk-Forward.'
+      );
+    } finally {
+      setIsAuditQuickRunning(false);
+    }
+  };
+
+  const auditLogRows = useMemo<ResultadoConcursoWalkForward[]>(() => {
+    if (!walkForwardReport) return [];
+    const q = auditLogSearch.trim().replace('#', '');
+    return walkForwardReport.detalhes.filter((row) => {
+      if (auditLogFilter === 'lucro' && !row.lucrou) return false;
+      if (auditLogFilter === 'premiado' && !row.premiado) return false;
+      if (auditLogFilter === 'pool_13_plus' && row.acertosNoPool < 13) return false;
+      if (auditLogFilter === 'drawdown' && row.drawdownAtual >= 0) return false;
+      if (q && !row.concurso.toString().includes(q) && !row.passo.toString().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [walkForwardReport, auditLogFilter, auditLogSearch]);
+
+  const handleExportAuditLogCSV = (): void => {
+    if (!walkForwardReport) return;
+    const header =
+      'Passo,InSampleInicio,InSampleFim,InSampleQtd,OutOfSampleConcurso,AcertosPool,PrecisaoPoolPct,MelhorBilhete,Custo,Retorno,Saldo,SaldoAcumulado,Drawdown,Status';
+    const rows = walkForwardReport.detalhes.map((r) => {
+      const status = r.lucrou ? 'Lucro' : r.premiado ? 'Premiado' : 'Sem premio';
+      return [
+        r.passo,
+        r.inSampleInicio,
+        r.inSampleFim,
+        r.inSampleTamanho,
+        r.concurso,
+        r.acertosNoPool,
+        r.precisaoPoolPercent.toFixed(1),
+        r.melhorAcertoBilhete,
+        r.custoTotal.toFixed(2),
+        r.retornoTotal.toFixed(2),
+        r.saldo.toFixed(2),
+        r.saldoAcumulado.toFixed(2),
+        r.drawdownAtual.toFixed(2),
+        status,
+      ].join(',');
+    });
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `lotosniper_walk_forward_audit_log_${walkForwardReport.totalConcursosAvaliados}c.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   // Parse games to test
   const activeTestGames = useMemo<number[][]>(() => {
@@ -444,7 +565,21 @@ export const BacktestingHistoricoModule: React.FC<BacktestingHistoricoModuleProp
       </div>
 
       {activeBacktestTab === 'walk_forward' ? (
-        <WalkForwardBacktestPanel latestDraw={latestDraw} drawsHistory={drawsHistory} />
+        <WalkForwardBacktestPanel
+          latestDraw={latestDraw}
+          drawsHistory={drawsHistory}
+          externalReport={walkForwardReport}
+          hideInlineAuditTable={true}
+          onReportReady={(report, meta) => {
+            setWalkForwardReport(report);
+            setWalkForwardMeta(meta);
+            setIsAuditLogOpen(true);
+          }}
+          onSelectContest={(concurso) => {
+            setIsAuditLogOpen(true);
+            setExpandedAuditConcurso(concurso);
+          }}
+        />
       ) : (
         <>
       {/* Seletor de Fechamento para Backtest */}
@@ -951,6 +1086,390 @@ export const BacktestingHistoricoModule: React.FC<BacktestingHistoricoModuleProp
       </div>
         </>
       )}
+
+      {/* ===================================================================== */}
+      {/* SEÇÃO EXPANSÍVEL: AUDIT LOG WALK-FORWARD (IN-SAMPLE VS OUT-OF-SAMPLE) */}
+      {/* ===================================================================== */}
+      <section className="rounded-2xl border border-slate-800 bg-slate-950/90 overflow-hidden">
+        <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800">
+          <button
+            type="button"
+            aria-expanded={isAuditLogOpen}
+            onClick={() => setIsAuditLogOpen((prev) => !prev)}
+            className="flex items-center gap-2.5 text-left cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 rounded"
+          >
+            <ClipboardList className="w-4 h-4 text-amber-400 shrink-0" />
+            <div>
+              <div className="text-sm font-bold text-white group-hover:text-amber-300 transition-colors flex items-center gap-2">
+                <span>Audit Log — Validação Walk-Forward (In-Sample vs Out-of-Sample)</span>
+                {isAuditLogOpen ? (
+                  <ChevronUp className="w-4 h-4 text-slate-400" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400" />
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400 font-mono tabular-nums mt-0.5">
+                {walkForwardReport !== null ? (
+                  <>
+                    <span>{walkForwardReport.totalConcursosAvaliados} passos auditados</span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Win Rate: {walkForwardReport.winRatePercent.toFixed(1)}%
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Acurácia Média Pool: {walkForwardReport.assertividadeMediaPool.toFixed(2)}/15
+                    </span>
+                  </>
+                ) : (
+                  <span>
+                    Registro passo a passo do intervalo de treino (In-Sample) frente ao concurso
+                    testado (Out-of-Sample)
+                  </span>
+                )}
+              </div>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {walkForwardReport !== null ? (
+              <button
+                type="button"
+                onClick={handleExportAuditLogCSV}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-amber-400" />
+                <span>Exportar CSV</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {isAuditLogOpen ? (
+          walkForwardReport === null ? (
+            <div className="p-6 text-center space-y-3">
+              <p className="text-xs text-slate-400 max-w-xl mx-auto leading-relaxed">
+                Execute a validação Walk-Forward para preencher o Audit Log completo com cada passo
+                cronológico, exibindo o intervalo <strong className="text-slate-200">In-Sample</strong>{' '}
+                usado no treino (até <span className="font-mono text-amber-300">N-1</span>) frente ao
+                resultado <strong className="text-slate-200">Out-of-Sample</strong> do concurso{' '}
+                <span className="font-mono text-amber-300">N</span>.
+              </p>
+
+              {auditQuickError !== null ? (
+                <div className="text-xs text-rose-300 font-medium">{auditQuickError}</div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={isAuditQuickRunning}
+                  onClick={() => {
+                    void handleQuickRunWalkForwardFromAuditLog();
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                >
+                  {isAuditQuickRunning ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Executando Walk-Forward ({auditQuickProgress}%)...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Executar Validação Walk-Forward</span>
+                    </>
+                  )}
+                </button>
+
+                {activeBacktestTab !== 'walk_forward' ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveBacktestTab('walk_forward')}
+                    className="px-4 py-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    Configurar Parâmetros na Aba Walk-Forward
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4 p-4 sm:p-5">
+              {/* Exibe o BacktestValidationDashboard diretamente quando o usuário rodou pelo Audit Log na aba Retroativa */}
+              {activeBacktestTab !== 'walk_forward' ? (
+                <BacktestValidationDashboard
+                  relatorio={walkForwardReport}
+                  tamanhoPool={walkForwardMeta.tamanhoPool}
+                  maxBilhetes={walkForwardMeta.maxBilhetes}
+                  onSelectContest={(concurso) => setExpandedAuditConcurso(concurso)}
+                />
+              ) : null}
+
+              {/* Controles de Busca e Filtro do Audit Log */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+                <span className="text-slate-400 font-mono tabular-nums">
+                  Exibindo <strong className="text-white">{auditLogRows.length}</strong> de{' '}
+                  <strong className="text-white">{walkForwardReport.totalConcursosAvaliados}</strong>{' '}
+                  passos (clique em uma linha para auditar as dezenas previstas vs sorteadas)
+                </span>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={auditLogSearch}
+                      onChange={(e) => setAuditLogSearch(e.target.value)}
+                      placeholder="Concurso ou passo..."
+                      aria-label="Filtrar Audit Log por concurso ou passo"
+                      className="pl-8 pr-7 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white font-mono placeholder:text-slate-500 focus:outline-none focus:border-amber-400 w-44"
+                    />
+                    {auditLogSearch.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setAuditLogSearch('')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white cursor-pointer"
+                        aria-label="Limpar busca do Audit Log"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
+                    {(
+                      [
+                        { id: 'todos', label: 'Todos' },
+                        { id: 'lucro', label: 'Lucro' },
+                        { id: 'premiado', label: 'Premiados' },
+                        { id: 'pool_13_plus', label: 'Pool ≥ 13' },
+                        { id: 'drawdown', label: 'Em Drawdown' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setAuditLogFilter(opt.id)}
+                        className={`px-2.5 py-1 rounded-lg font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          auditLogFilter === opt.id
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Tabela Completa do Audit Log (In-Sample vs Out-of-Sample) */}
+              <div className="overflow-x-auto max-h-[460px] overflow-y-auto rounded-xl border border-slate-800">
+                <table className="w-full text-xs text-left">
+                  <thead className="sticky top-0 z-10 bg-slate-900 text-slate-400 font-semibold border-b border-slate-800">
+                    <tr>
+                      <th className="py-2.5 px-3">Passo</th>
+                      <th className="py-2.5 px-3">Treino (In-Sample)</th>
+                      <th className="py-2.5 px-3">Teste (Out-of-Sample)</th>
+                      <th className="py-2.5 px-3 text-right">Acurácia Individual</th>
+                      <th className="py-2.5 px-3 text-right">Melhor Bilhete</th>
+                      <th className="py-2.5 px-3 text-right">Saldo Passo</th>
+                      <th className="py-2.5 px-3 text-right">Drawdown</th>
+                      <th className="py-2.5 px-3 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70 font-mono tabular-nums">
+                    {auditLogRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-8 text-center text-slate-500 font-sans">
+                          Nenhum passo corresponde ao filtro atual.
+                        </td>
+                      </tr>
+                    ) : (
+                      auditLogRows.map((row) => {
+                        const isRowOpen = expandedAuditConcurso === row.concurso;
+                        const drawnSet = new Set(row.dezenasSorteadas);
+                        const poolSet = new Set(row.poolGerado);
+                        const statusText = row.lucrou
+                          ? 'Lucro'
+                          : row.premiado
+                            ? 'Premiado'
+                            : 'Sem prêmio';
+                        const statusColor = row.lucrou
+                          ? 'text-emerald-400 font-bold'
+                          : row.premiado
+                            ? 'text-amber-300 font-semibold'
+                            : 'text-slate-500';
+
+                        return (
+                          <React.Fragment key={row.concurso}>
+                            <tr
+                              onClick={() =>
+                                setExpandedAuditConcurso(isRowOpen ? null : row.concurso)
+                              }
+                              className={`hover:bg-slate-800/50 transition-colors cursor-pointer ${
+                                row.melhorAcertoBilhete >= 14
+                                  ? 'bg-amber-500/10'
+                                  : row.lucrou
+                                    ? 'bg-emerald-500/[0.04]'
+                                    : ''
+                              }`}
+                            >
+                              <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1.5">
+                                  {isRowOpen ? (
+                                    <ChevronUp className="w-3.5 h-3.5 text-amber-400" />
+                                  ) : (
+                                    <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                                  )}
+                                  #{row.passo.toString().padStart(2, '0')}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+                                #{row.inSampleInicio} → #{row.inSampleFim}{' '}
+                                <span className="text-slate-500">({row.inSampleTamanho}c)</span>
+                              </td>
+                              <td className="py-2.5 px-3 font-bold text-white whitespace-nowrap">
+                                Concurso #{row.concurso}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-bold whitespace-nowrap">
+                                <span
+                                  className={
+                                    row.acertosNoPool >= 14
+                                      ? 'text-amber-300'
+                                      : row.acertosNoPool === 13
+                                        ? 'text-emerald-300'
+                                        : 'text-slate-300'
+                                  }
+                                >
+                                  {row.acertosNoPool}/15 ({row.precisaoPoolPercent.toFixed(1)}%)
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-bold whitespace-nowrap">
+                                <span
+                                  className={
+                                    row.melhorAcertoBilhete >= 14
+                                      ? 'text-amber-300'
+                                      : row.melhorAcertoBilhete >= 11
+                                        ? 'text-emerald-300'
+                                        : 'text-slate-400'
+                                  }
+                                >
+                                  {row.melhorAcertoBilhete} pts
+                                </span>
+                              </td>
+                              <td
+                                className={`py-2.5 px-3 text-right font-bold whitespace-nowrap ${
+                                  row.saldo >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                }`}
+                              >
+                                {row.saldo >= 0 ? '+' : '-'}R${' '}
+                                {Math.abs(row.saldo).toLocaleString('pt-BR', {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
+                              </td>
+                              <td
+                                className={`py-2.5 px-3 text-right whitespace-nowrap ${
+                                  row.drawdownAtual < 0 ? 'text-rose-300' : 'text-slate-500'
+                                }`}
+                              >
+                                {row.drawdownAtual < 0
+                                  ? `-R$ ${Math.abs(row.drawdownAtual).toLocaleString('pt-BR', {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}`
+                                  : 'R$ 0,00'}
+                              </td>
+                              <td className={`py-2.5 px-3 text-right font-sans whitespace-nowrap ${statusColor}`}>
+                                {statusText}
+                              </td>
+                            </tr>
+
+                            {isRowOpen ? (
+                              <tr className="bg-slate-900/90">
+                                <td colSpan={8} className="px-4 py-4 font-sans text-xs space-y-3">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800 text-slate-300">
+                                    <span>
+                                      Barreira Walk-Forward verificada: treino{' '}
+                                      <strong className="font-mono text-amber-300">
+                                        #{row.inSampleInicio} até #{row.inSampleFim}
+                                      </strong>{' '}
+                                      ({row.inSampleTamanho} concursos) → teste cego em{' '}
+                                      <strong className="font-mono text-white">
+                                        #{row.concurso}
+                                      </strong>
+                                    </span>
+                                    <span className="font-mono tabular-nums text-slate-400">
+                                      11pts: {row.contagemAcertos.p11} · 12pts:{' '}
+                                      {row.contagemAcertos.p12} · 13pts: {row.contagemAcertos.p13} ·{' '}
+                                      14pts: {row.contagemAcertos.p14} · 15pts:{' '}
+                                      {row.contagemAcertos.p15}
+                                    </span>
+                                  </div>
+
+                                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                    <div className="space-y-1.5">
+                                      <div className="text-xs font-semibold text-slate-300">
+                                        Predição In-Sample — Pool Otimizado ({row.poolGerado.length}{' '}
+                                        dezenas · {row.acertosNoPool} acertos)
+                                      </div>
+                                      <div className="flex flex-wrap gap-1.5 font-mono tabular-nums">
+                                        {row.poolGerado.map((n) => {
+                                          const hit = drawnSet.has(n);
+                                          return (
+                                            <span
+                                              key={n}
+                                              className={`inline-flex items-center justify-center w-7 h-7 rounded-md text-[11px] font-bold border ${
+                                                hit
+                                                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                                                  : 'bg-slate-950 border-slate-800 text-slate-500'
+                                              }`}
+                                            >
+                                              {n.toString().padStart(2, '0')}
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                      <div className="text-xs font-semibold text-slate-300">
+                                        Resultado Out-of-Sample — Dezenas Oficiais #{row.concurso}
+                                      </div>
+                                      <div className="flex flex-wrap gap-1.5 font-mono tabular-nums">
+                                        {row.dezenasSorteadas.map((n) => {
+                                          const captured = poolSet.has(n);
+                                          return (
+                                            <span
+                                              key={n}
+                                              className={`inline-flex items-center justify-center w-7 h-7 rounded-md text-[11px] font-bold border ${
+                                                captured
+                                                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                                                  : 'bg-rose-950/40 border-rose-500/40 text-rose-300'
+                                              }`}
+                                            >
+                                              {n.toString().padStart(2, '0')}
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            ) : null}
+                          </React.Fragment>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )
+        ) : null}
+      </section>
     </div>
   );
 };
