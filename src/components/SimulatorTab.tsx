@@ -17,8 +17,10 @@ import { EstatisticasPerformanceGlobal } from './EstatisticasPerformanceGlobal';
 import { exportAuditoriaSimuladorPDF } from '../services/auditoriaPdfGenerator';
 import { AnimatedCurrencyValue, AnimatedNumberValue } from './AnimatedCurrencyValue';
 import { AnimatedRoiCard } from './AnimatedRoiCard';
+import { WalkForwardBacktestPanel } from './WalkForwardBacktestPanel';
 import {
   Play,
+  ShieldCheck,
   RotateCcw,
   TrendingUp,
   Minus,
@@ -52,6 +54,7 @@ const formatBRLScorecard = (val: number) =>
 interface SimulatorTabProps {
   tickets: GameTicket[];
   latestDraw?: LotofacilDraw;
+  drawsHistory?: LotofacilDraw[];
   onGoToGenerator: () => void;
   onGoToGamesManager?: () => void;
 }
@@ -59,6 +62,7 @@ interface SimulatorTabProps {
 export const SimulatorTab: React.FC<SimulatorTabProps> = ({
   tickets,
   latestDraw = CONCURSO_ATUAL,
+  drawsHistory = RECENT_DRAWS,
   onGoToGenerator,
   onGoToGamesManager,
 }) => {
@@ -71,6 +75,7 @@ export const SimulatorTab: React.FC<SimulatorTabProps> = ({
   };
   const [activeSubTab, setActiveSubTab] = useState<
     | 'quick_backtest'
+    | 'walk_forward'
     | 'auditoria_roi'
     | 'mapa_calor_volante_10'
     | 'backtest'
@@ -284,6 +289,19 @@ export const SimulatorTab: React.FC<SimulatorTabProps> = ({
           </button>
 
           <button
+            type="button"
+            onClick={() => setActiveSubTab('walk_forward')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeSubTab === 'walk_forward'
+                ? 'bg-amber-400 text-slate-950 font-bold'
+                : 'text-amber-300 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Validação Real (Walk-Forward 100 Concursos)</span>
+          </button>
+
+          <button
             onClick={() => setActiveSubTab('auditoria_roi')}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition cursor-pointer ${
               activeSubTab === 'auditoria_roi'
@@ -474,6 +492,8 @@ export const SimulatorTab: React.FC<SimulatorTabProps> = ({
             onGoToGamesManager={handleGoToGamesManager}
           />
         </div>
+      ) : activeSubTab === 'walk_forward' ? (
+        <WalkForwardBacktestPanel latestDraw={latestDraw} drawsHistory={drawsHistory} />
       ) : activeSubTab === 'auditoria_roi' ? (
         <AnaliseROISavedGames
           tickets={tickets}

@@ -1,27 +1,17 @@
 import React, { useState, useMemo } from 'react';
-import { GameTicket, LotofacilDraw } from '../types/lotofacil';
+import type { GameTicket, LotofacilDraw } from '../types/lotofacil';
 import { CONCURSO_ATUAL, RECENT_DRAWS } from '../data/lotofacilData';
 import { countMatches } from '../services/combinatorics';
 import { ExpertTip } from './ExpertTip';
 import {
   History,
-  Play,
-  RotateCcw,
-  Award,
-  CheckCircle2,
   Calendar,
   Download,
   Copy,
   Check,
   TrendingUp,
-  Sparkles,
   BarChart3,
-  Search,
   Filter,
-  DollarSign,
-  AlertTriangle,
-  FileText,
-  ChevronRight,
   ShieldCheck,
 } from 'lucide-react';
 import { WalkForwardBacktestPanel } from './WalkForwardBacktestPanel';
@@ -145,7 +135,6 @@ export const BacktestingHistoricoModule: React.FC<BacktestingHistoricoModuleProp
   latestDraw = CONCURSO_ATUAL,
   drawsHistory = RECENT_DRAWS,
   savedTickets = [],
-  onApplyNumbers,
 }) => {
   const [activeBacktestTab, setActiveBacktestTab] = useState<'retroativo' | 'walk_forward'>('retroativo');
   const [selectedFechamentoMode, setSelectedFechamentoMode] = useState<
@@ -443,17 +432,14 @@ export const BacktestingHistoricoModule: React.FC<BacktestingHistoricoModuleProp
           role="tab"
           aria-selected={activeBacktestTab === 'walk_forward'}
           onClick={() => setActiveBacktestTab('walk_forward')}
-          className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+          className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
             activeBacktestTab === 'walk_forward'
-              ? 'bg-gradient-to-r from-amber-500/25 via-yellow-500/15 to-emerald-500/20 text-amber-200 border border-amber-400/60 shadow-md shadow-amber-500/10'
-              : 'text-amber-300/80 hover:text-amber-200 hover:bg-amber-500/10 border border-transparent'
+              ? 'bg-amber-400 text-slate-950 shadow-sm'
+              : 'text-amber-300/90 hover:text-amber-200 hover:bg-amber-500/10 border border-transparent'
           }`}
         >
-          <ShieldCheck className="w-4 h-4 text-amber-400" />
+          <ShieldCheck className={`w-4 h-4 ${activeBacktestTab === 'walk_forward' ? 'text-slate-950' : 'text-amber-400'}`} />
           <span>Validação Real (Walk-Forward 100 Concursos)</span>
-          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 uppercase">
-            Zero Overfitting
-          </span>
         </button>
       </div>
 

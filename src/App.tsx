@@ -1525,6 +1525,7 @@ export default function App() {
             <SimulatorTab
               tickets={savedTickets}
               latestDraw={latestDraw}
+              drawsHistory={historicoConcursos}
               onGoToGenerator={() => setActiveTab('fechamento')}
               onGoToGamesManager={() => setActiveTab('jogos')}
             />

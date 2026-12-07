@@ -1,4 +1,4 @@
-import { otimizarPoolPorExclusao, ConcursoHistoricoSimples } from './poolExclusionOptimizer';
+import { otimizarPoolPorExclusao, type ConcursoHistoricoSimples } from './poolExclusionOptimizer';
 import { calcularParametrosConcurso } from '../utils/lotofacilStats';
 import { dezenasParaBitmask } from '../utils/lotofacilEngine';
 import { executarPodaERebalanceamentoAsync } from './podaRebalanceamentoService';
@@ -22,22 +22,28 @@ export const VALORES_PADRAO_LOTOFACIL: TabelaValoresLotofacil = {
 };
 
 export interface ConfigWalkForward {
-  historicoCompleto: ConcursoHistoricoSimples[]; // Qualquer ordem (será ordenado internamente)
+  historicoCompleto: ConcursoHistoricoSimples[]; // Qualquer ordem (deduplicado e ordenado internamente)
   quantidadeConcursos?: number;                  // Padrão: 100 últimos concursos
   tamanhoPool: 17 | 18 | 19 | 20;
-  maxBilhetesPorConcurso: number;                // Ex: 12, 16 ou 20 jogos
+  maxBilhetesPorConcurso: number;                // Ex: 10, 15, 20 ou 30 jogos
   aplicarRebalanceamento?: boolean;              // Aplica Busca Local 1-opt após gerar os bilhetes
   valores?: Partial<TabelaValoresLotofacil>;
   /**
    * Opcional: injeta seu gerador de fechamento customizado (ex: fechamentoPonderadoService).
    * Se omitido, usa o gerador interno rápido focado em cobertura Padrão Ouro com bitmask.
    */
-  geradorCustomizado?: (pool: number[], ultimoConcurso: number[], maxBilhetes: number) => Promise<number[][]> | number[][];
+  geradorCustomizado?: (
+    pool: number[],
+    ultimoConcurso: number[],
+    maxBilhetes: number
+  ) => Promise<number[][]> | number[][];
   onProgress?: (atual: number, total: number, percentual: number) => void;
+  signal?: AbortSignal;
 }
 
 export interface ResultadoConcursoWalkForward {
   concurso: number;
+  dezenasSorteadas: number[];
   poolGerado: number[];
   acertosNoPool: number;
   totalBilhetes: number;
@@ -70,23 +76,28 @@ export interface RelatorioWalkForward {
 }
 
 function contarBits(n: number): number {
-  let c = 0;
-  while (n > 0) {
-    n &= n - 1;
-    c++;
+  let value = n;
+  let count = 0;
+  while (value > 0) {
+    value &= value - 1;
+    count++;
   }
-  return c;
+  return count;
 }
 
 /**
  * Calcula quais dezenas ainda faltam para fechar o ciclo atual olhando ESTRITAMENTE
  * para o histórico passado (até N-1), garantindo zero vazamento de dados futuros.
  */
-function calcularFaltantesCicloPassado(historicoCrescenteAteNMinus1: ConcursoHistoricoSimples[]): number[] {
+function calcularFaltantesCicloPassado(
+  historicoCrescenteAteNMinus1: readonly ConcursoHistoricoSimples[]
+): number[] {
   let vistas = new Set<number>();
 
-  for (const c of historicoCrescenteAteNMinus1) {
-    for (const d of c.dezenas) vistas.add(d);
+  for (const concurso of historicoCrescenteAteNMinus1) {
+    for (const dezena of concurso.dezenas) {
+      vistas.add(dezena);
+    }
     if (vistas.size === 25) {
       vistas = new Set<number>(); // Ciclo fechou; inicia novo ciclo no próximo concurso
     }
@@ -94,7 +105,9 @@ function calcularFaltantesCicloPassado(historicoCrescenteAteNMinus1: ConcursoHis
 
   const faltantes: number[] = [];
   for (let d = 1; d <= 25; d++) {
-    if (!vistas.has(d)) faltantes.push(d);
+    if (!vistas.has(d)) {
+      faltantes.push(d);
+    }
   }
   return faltantes;
 }
@@ -110,9 +123,11 @@ function gerarFechamentoRapidoOuro(
 ): number[][] {
   const selecionados: number[][] = [];
   const masksSelecionadas: number[] = [];
+  const masksSelecionadasSet = new Set<number>();
   const tentativasMax = Math.max(400, maxBilhetes * 35);
 
   const candidatosOuro: { dezenas: number[]; mask: number; score: number }[] = [];
+  const candidatosSecundarios: { dezenas: number[]; mask: number; score: number; criticos: number }[] = [];
   const vistos = new Set<number>();
 
   for (let t = 0; t < tentativasMax; t++) {
@@ -129,6 +144,13 @@ function gerarFechamentoRapidoOuro(
     const analise = calcularParametrosConcurso(jogo, ultimoConcurso);
     if (analise.resumo.criticos === 0 && analise.resumo.scorePercentual >= 75) {
       candidatosOuro.push({ dezenas: jogo, mask, score: analise.resumo.scorePercentual });
+    } else {
+      candidatosSecundarios.push({
+        dezenas: jogo,
+        mask,
+        score: analise.resumo.scorePercentual,
+        criticos: analise.resumo.criticos,
+      });
     }
   }
 
@@ -148,16 +170,34 @@ function gerarFechamentoRapidoOuro(
     if (masksSelecionadas.length === 0 || maxOverlap <= 13) {
       selecionados.push(cand.dezenas);
       masksSelecionadas.push(cand.mask);
+      masksSelecionadasSet.add(cand.mask);
     }
   }
 
-  // Fallback se faltarem bilhetes para atingir o lote pedido
+  // Fallback 1: completa com candidatos Ouro restantes se ainda faltarem bilhetes
   if (selecionados.length < maxBilhetes) {
     for (const cand of candidatosOuro) {
       if (selecionados.length >= maxBilhetes) break;
-      if (!masksSelecionadas.includes(cand.mask)) {
+      if (!masksSelecionadasSet.has(cand.mask)) {
         selecionados.push(cand.dezenas);
         masksSelecionadas.push(cand.mask);
+        masksSelecionadasSet.add(cand.mask);
+      }
+    }
+  }
+
+  // Fallback 2: completa com melhores candidatos secundários (útil em pools compactos de 17 dezenas)
+  if (selecionados.length < maxBilhetes && candidatosSecundarios.length > 0) {
+    candidatosSecundarios.sort((a, b) => {
+      if (a.criticos !== b.criticos) return a.criticos - b.criticos;
+      return b.score - a.score;
+    });
+    for (const cand of candidatosSecundarios) {
+      if (selecionados.length >= maxBilhetes) break;
+      if (!masksSelecionadasSet.has(cand.mask)) {
+        selecionados.push(cand.dezenas);
+        masksSelecionadas.push(cand.mask);
+        masksSelecionadasSet.add(cand.mask);
       }
     }
   }
@@ -176,6 +216,7 @@ export async function executarBacktestWalkForwardAsync(
     aplicarRebalanceamento = false,
     geradorCustomizado,
     onProgress,
+    signal,
   } = config;
 
   const valores: TabelaValoresLotofacil = {
@@ -183,13 +224,29 @@ export async function executarBacktestWalkForwardAsync(
     ...config.valores,
   };
 
-  // Ordena em ordem CRESCENTE (mais antigo -> mais recente) para caminhar no tempo
-  const ordenadoCrescente = [...historicoCompleto].sort((a, b) => a.concurso - b.concurso);
+  // Deduplica por número do concurso e ordena em ordem CRESCENTE (mais antigo -> mais recente)
+  const mapaUnico = new Map<number, number[]>();
+  for (const item of historicoCompleto) {
+    if (
+      Number.isInteger(item.concurso) &&
+      Array.isArray(item.dezenas) &&
+      item.dezenas.length === 15 &&
+      !mapaUnico.has(item.concurso)
+    ) {
+      mapaUnico.set(item.concurso, [...item.dezenas].sort((a, b) => a - b));
+    }
+  }
+
+  const ordenadoCrescente: ConcursoHistoricoSimples[] = Array.from(mapaUnico.entries())
+    .map(([concurso, dezenas]) => ({ concurso, dezenas }))
+    .sort((a, b) => a.concurso - b.concurso);
 
   // Precisamos de pelo menos 15 concursos de aquecimento antes do primeiro concurso testado
   const aquecimentoMinimo = 15;
   if (ordenadoCrescente.length <= aquecimentoMinimo) {
-    throw new Error(`Histórico insuficiente. São necessários ao menos ${aquecimentoMinimo + 1} concursos.`);
+    throw new Error(
+      `Histórico insuficiente. São necessários ao menos ${aquecimentoMinimo + 1} concursos.`
+    );
   }
 
   const indiceInicio = Math.max(aquecimentoMinimo, ordenadoCrescente.length - quantidadeConcursos);
@@ -209,6 +266,10 @@ export async function executarBacktestWalkForwardAsync(
   let saldoAcumulado = 0;
 
   for (let i = indiceInicio; i < ordenadoCrescente.length; i++) {
+    if (signal?.aborted) {
+      throw new DOMException('Validação Walk-Forward cancelada pelo usuário.', 'AbortError');
+    }
+
     const passoAtual = i - indiceInicio + 1;
     const concursoAlvo = ordenadoCrescente[i];
 
@@ -232,7 +293,7 @@ export async function executarBacktestWalkForwardAsync(
       ? await geradorCustomizado(poolOtimizado, ultimoConcursoPassado, maxBilhetesPorConcurso)
       : gerarFechamentoRapidoOuro(poolOtimizado, ultimoConcursoPassado, maxBilhetesPorConcurso);
 
-    // 4. Opcional: Poda + Rebalanceamento (Busca Local)
+    // 4. Opcional: Poda + Rebalanceamento (Busca Local 1-opt)
     if (aplicarRebalanceamento && bilhetes.length > 0) {
       const reb = await executarPodaERebalanceamentoAsync({
         bilhetes,
@@ -293,6 +354,7 @@ export async function executarBacktestWalkForwardAsync(
 
     detalhes.push({
       concurso: concursoAlvo.concurso,
+      dezenasSorteadas: concursoAlvo.dezenas,
       poolGerado: poolOtimizado,
       acertosNoPool,
       totalBilhetes: bilhetes.length,
@@ -307,12 +369,16 @@ export async function executarBacktestWalkForwardAsync(
     });
 
     // Libera a thread a cada concurso para atualizar a barra de progresso suavemente
-    await new Promise((r) => setTimeout(r, 0));
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
     onProgress?.(passoAtual, totalTestes, Math.round((passoAtual / totalTestes) * 100));
   }
 
   const roiFinanceiroTotalPercent =
-    custoAcumulado > 0 ? Number((((retornoAcumulado - custoAcumulado) / custoAcumulado) * 100).toFixed(1)) : 0;
+    custoAcumulado > 0
+      ? Number((((retornoAcumulado - custoAcumulado) / custoAcumulado) * 100).toFixed(1))
+      : 0;
 
   return {
     totalConcursosAvaliados: totalTestes,

@@ -26,6 +26,8 @@
     "plugin:react/jsx-runtime",
     "plugin:react-hooks/recommended",
     "plugin:@typescript-eslint/recommended",
+    "plugin:@typescript-eslint/recommended-requiring-type-checking",
+    "plugin:@typescript-eslint/strict",
     "plugin:tailwindcss/recommended"
   ],
   "settings": {
@@ -38,9 +40,16 @@
       "removeDuplicates": true,
       "whitelist": [
         "animate-golden-glow",
+        "golden-glow-badge",
         "animate-in",
         "fade-in",
-        "slide-in-from-top-2"
+        "slide-in-from-top-2",
+        "theme-slate",
+        "theme-gold",
+        "theme-high-contrast",
+        "theme-night-contrast",
+        "bg-slate-850",
+        "border-slate-850"
       ]
     }
   },
@@ -48,28 +57,63 @@
     "no-console": ["warn", { "allow": ["warn", "error"] }],
     "no-debugger": "error",
     "no-duplicate-imports": "error",
-    "prefer-const": "warn",
+    "no-var": "error",
+    "prefer-const": "error",
     "eqeqeq": ["error", "always", { "null": "ignore" }],
+    "no-bitwise": "off",
+    "no-loss-of-precision": "error",
+    "array-callback-return": ["error", { "allowImplicit": false, "checkForEach": true }],
+    "no-self-compare": "error",
+    "no-unreachable-loop": "error",
+    "no-template-curly-in-string": "warn",
+    "no-param-reassign": ["warn", { "props": false }],
+    "no-unused-vars": "off",
+    "no-shadow": "off",
+
     "react/prop-types": "off",
     "react/react-in-jsx-scope": "off",
+    "react/jsx-key": ["error", { "checkFragmentShorthand": true, "checkKeyMustBeforeSpread": true }],
+    "react/jsx-no-duplicate-props": "error",
+    "react/jsx-no-undef": "error",
     "react/jsx-no-target-blank": ["error", { "enforceDynamicLinks": "always" }],
+    "react/no-unstable-nested-components": ["error", { "allowAsProps": true }],
+    "react/jsx-no-leaked-render": ["error", { "validStrategies": ["ternary", "coerce"] }],
+    "react/no-array-index-key": "warn",
     "react/self-closing-comp": "warn",
+
     "react-hooks/rules-of-hooks": "error",
-    "react-hooks/exhaustive-deps": "warn",
+    "react-hooks/exhaustive-deps": "error",
+
     "@typescript-eslint/no-unused-vars": [
-      "warn",
+      "error",
       {
         "argsIgnorePattern": "^_",
         "varsIgnorePattern": "^_",
-        "caughtErrorsIgnorePattern": "^_"
+        "caughtErrorsIgnorePattern": "^_",
+        "ignoreRestSiblings": true
       }
     ],
-    "@typescript-eslint/no-explicit-any": "warn",
+    "@typescript-eslint/no-shadow": "error",
+    "@typescript-eslint/no-explicit-any": "error",
     "@typescript-eslint/consistent-type-imports": [
-      "warn",
+      "error",
       { "prefer": "type-imports", "disallowTypeAnnotations": false }
     ],
+    "@typescript-eslint/no-floating-promises": "error",
+    "@typescript-eslint/no-misused-promises": [
+      "error",
+      { "checksVoidReturn": { "attributes": false } }
+    ],
+    "@typescript-eslint/await-thenable": "error",
+    "@typescript-eslint/no-unnecessary-type-assertion": "error",
+    "@typescript-eslint/no-non-null-assertion": "warn",
+    "@typescript-eslint/switch-exhaustiveness-check": "error",
+    "@typescript-eslint/no-unsafe-return": "warn",
+    "@typescript-eslint/prefer-nullish-coalescing": "warn",
+    "@typescript-eslint/prefer-optional-chain": "warn",
+
     "tailwindcss/classnames-order": "warn",
+    "tailwindcss/enforces-shorthand": "warn",
     "tailwindcss/no-custom-classname": "off",
     "tailwindcss/no-contradicting-classname": "error"
   },
@@ -88,13 +132,20 @@
       "env": {
         "worker": true,
         "browser": false
+      },
+      "rules": {
+        "react-hooks/rules-of-hooks": "off",
+        "react-hooks/exhaustive-deps": "off"
       }
     },
     {
-      "files": ["server.ts", "vite.config.ts"],
+      "files": ["server.ts", "src/server/**/*.ts", "vite.config.ts"],
       "env": {
         "node": true,
         "browser": false
+      },
+      "rules": {
+        "no-console": "off"
       }
     }
   ]
